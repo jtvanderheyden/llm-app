@@ -1,0 +1,5 @@
+streamlit
+langchain-groq
+pypdf
+python-docx
+beautifulsoup4
