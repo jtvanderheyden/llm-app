@@ -88,4 +88,49 @@ Text:
 # Turn the LLM's lines into a dictionary {ABBREVIATION: full term}
 def parse_abbreviations(llm_output, full_text):
     index = {}
-    for line in
+    for line in llm_output.split("\n"):
+        m = re.match(r"^\s*[-*•]?\s*\**([A-Za-z0-9&./-]+)\**\s*:\s*(.+)$", line)
+        if m:
+            abbr = m.group(1).strip()
+            term = m.group(2).strip().strip("*").strip()
+            # keep it only if it looks like an abbreviation and really is in the article
+            if sum(c.isupper() for c in abbr) >= 2 and abbr in full_text:
+                index.setdefault(abbr, term)
+    return index
+
+
+def build_index(text, progress):
+    chunks = split_text(text)
+    index = {}
+    for i, chunk in enumerate(chunks):
+        found = parse_abbreviations(find_abbreviations(chunk), text)
+        for abbr, term in found.items():
+            index.setdefault(abbr, term)     # keep the first definition found
+        progress.progress((i + 1) / len(chunks), text=f"Reading part {i + 1} of {len(chunks)}")
+    return dict(sorted(index.items(), key=lambda x: x[0].lower()))
+
+
+# ---------- Web page ----------
+st.title("Input to AI")
+
+abbrev_mode = st.checkbox("Generate an abbreviation index for the uploaded document")
+question = st.text_input("Enter your question:", disabled=abbrev_mode)
+file = st.file_uploader("Upload attachment:", type=["txt", "pdf", "docx", "html", "htm"])
+
+if abbrev_mode:
+    if file is not None and st.button("Generate index"):
+        text = read_file(file)
+        progress = st.progress(0, text="Starting...")
+        index = build_index(text, progress)
+
+        st.header(f"Abbreviation Index: {file.name}")
+        result = "\n".join(f"- {abbr}: {term}" for abbr, term in index.items())
+        st.markdown(result)
+        st.download_button("Download index", result, file_name=f"{file.name}_abbreviations.txt")
+
+elif question:
+    context = read_file(file) if file is not None else ""
+    with st.spinner("Thinking..."):
+        answer = ask_llm(question, context)
+    st.header("AI Response:")
+    st.write(answer)
